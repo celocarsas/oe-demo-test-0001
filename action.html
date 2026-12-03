@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Celonis · Action</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8f9fb; color: #1f2433;
+         min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { background: #fff; border: 1px solid #e6e8ec; border-radius: 12px; padding: 36px 40px; max-width: 520px; width: 100%; text-align: center; box-shadow: 0 2px 12px rgba(0,0,0,.05); }
+  .kicker { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: #6b7280; margin-bottom: 18px; }
+  .icon { width: 54px; height: 54px; margin: 0 auto 14px; }
+  .icon.ok { color: #16a34a; } .icon.info { color: #1f6feb; } .icon.err { color: #dc2626; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+  p { color: #4b5563; font-size: 14px; line-height: 1.5; }
+  .hint { margin-top: 18px; font-size: 12.5px; color: #9ca3af; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="kicker" id="kicker">CELONIS</div>
+  <svg class="icon info" id="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16h.01"/></svg>
+  <h1 id="title">Processing…</h1>
+  <p id="desc"></p>
+  <div class="hint">You can close this tab and go back to Teams.</div>
+</div>
+
+<script src="shared.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const topic = q.get('t'), a = q.get('a');
+  const R = DEMO.release, S = DEMO.ship;
+  // key: [kicker, primary?, title, description]
+  const ACTIONS = {
+    // OE 1 · release prebolle
+    al_release:  ['ALLOCATION', true,  `${R.prebolle} prebolle released`, `Celonis is creating them in Stealth and will send the ${R.proposed} carrier proposals to the outbound planner.`],
+    al_edit:     ['ALLOCATION', false, 'Edit selection', 'This opens the Allocation app with the release plan pre-selected, so you can add or remove store orders.'],
+    al_postpone: ['ALLOCATION', false, 'Postponed to tomorrow', 'The release plan will be proposed again tomorrow at 07:00.'],
+    ob_approve:  ['OUTBOUND LOGISTICS', true,  `All ${R.proposed} carriers approved`, 'The carriers are written on the prebolle in Stealth before the 3PL starts pick & pack.'],
+    ob_partial:  ['OUTBOUND LOGISTICS', true,  'Approved, except Dubai', `${R.proposed - 1} carriers are written on the prebolle. A task for PB-2612-0418 (Dubai Mall) is waiting for you in the Outbound app.`],
+    ob_review:   ['OUTBOUND LOGISTICS', false, 'Review in app', 'This opens the Outbound app with the 7 proposals, the carrier scores and the alternatives.'],
+    // OE 2 · invoice, ship, track
+    ob_invoice:  ['OUTBOUND LOGISTICS', true,  `Invoicing ${S.packed} prebolle`, `Celonis creates invoices and DDT in Stealth and emails the pickup documents to ${S.carrier.name}.`],
+    ob_edit:     ['OUTBOUND LOGISTICS', false, 'Edit selection', 'This opens the Outbound app with today\'s batch pre-selected.'],
+    ob_postpone: ['OUTBOUND LOGISTICS', false, 'Postponed to tomorrow', 'The batch will be proposed again tomorrow morning.'],
+    pl_switch:   ['OUTBOUND LOGISTICS', true,  `Switched to ${S.backup.name}`, `Pickup booked today at ${S.backup.slot}. Celonis updates the carrier on the prebolle in Stealth and resends the documents.`],
+    pl_accept:   ['OUTBOUND LOGISTICS', true,  'Later pickup accepted', 'The stores are informed of the new delivery date.'],
+    pl_open:     ['OUTBOUND LOGISTICS', false, 'Open in app', 'This opens the 4 shipments in the Outbound app with the carrier alternatives.'],
+  };
+  const PATHS = {
+    ok:   '<circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 8v5M12 16h.01"/>',
+    err:  '<circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/>',
+  };
+  const show = (kind, kicker, title, desc) => {
+    const icon = $('icon');
+    icon.setAttribute('class', 'icon ' + kind); icon.innerHTML = PATHS[kind];
+    $('kicker').textContent = 'CELONIS · ' + kicker;
+    $('title').textContent = title;
+    $('desc').textContent = desc;
+  };
+
+  const def = ACTIONS[a];
+  if (!def || !topic) {
+    show('err', 'DEMO', 'Link not recognised', 'Open this link from the Teams card of a running demo.');
+  } else {
+    const [kicker, primary, title, desc] = def;
+    relayPublish(topic, { type: 'action', a })
+      .then(() => show(primary ? 'ok' : 'info', kicker, title, desc))
+      .catch(() => show('err', kicker, 'Could not reach Celonis', 'Please try the button again.'));
+  }
+</script>
+</body>
+</html>

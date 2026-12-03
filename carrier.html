@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pickup confirmation · Carrier form</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f4f1; color: #1f2433; font-size: 14px; }
+  header { background: #111; color: #fff; padding: 16px 32px; display: flex; align-items: center; gap: 14px; }
+  .logo { font-weight: 600; font-size: 19px; letter-spacing: .18em; text-transform: uppercase; }
+  header .sub { opacity: .75; font-size: 13px; }
+  header .right { margin-left: auto; font-size: 12px; opacity: .7; }
+  main { max-width: 1080px; margin: 28px auto 60px; padding: 0 24px; }
+  .card { background: #fff; border: 1px solid #e5e3de; border-radius: 10px; padding: 24px 28px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin-bottom: 6px; }
+  .muted { color: #6b7280; }
+  .meta { display: flex; gap: 36px; margin-top: 16px; flex-wrap: wrap; }
+  .meta div span { display: block; font-size: 11.5px; color: #6b7280; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 2px; }
+  .meta div b { font-weight: 600; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 18px; }
+  .row label { display: block; font-size: 11.5px; color: #6b7280; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; font-weight: 600; padding: 10px 8px; border-bottom: 1px solid #e5e3de; }
+  td { padding: 10px 8px; border-bottom: 1px solid #f0efec; vertical-align: middle; }
+  select, input, textarea { font: inherit; font-size: 13px; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 8px; background: #fff; }
+  input[type=date] { width: 160px; }
+  select { width: 160px; }
+  input.trk { width: 170px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  textarea { width: 100%; min-height: 70px; margin-top: 8px; }
+  .actions { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 20px; }
+  button { font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: #111; border: none; border-radius: 8px; padding: 11px 24px; cursor: pointer; }
+  button:hover { background: #333; }
+  button:disabled { opacity: .6; cursor: default; }
+  .thanks { display: none; text-align: center; padding: 60px 20px; }
+  .thanks svg { width: 56px; height: 56px; color: #16a34a; margin-bottom: 14px; }
+  .thanks h2 { font-size: 22px; margin-bottom: 8px; }
+  .err { color: #b91c1c; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" id="brand"></div><div class="sub">Outbound Logistics · Pickup confirmation</div>
+  <div class="right">Secure link · powered by Celonis</div>
+</header>
+
+<main>
+  <div id="formView">
+    <div class="card">
+      <h1 id="carName"></h1>
+      <div class="muted">Please confirm when you can collect the shipments below from our central warehouse, and enter the tracking numbers. These shipments are planned to leave <b>today</b>.</div>
+      <div class="meta">
+        <div><span>Carrier no.</span><b id="carId"></b></div>
+        <div><span>Shipments</span><b id="nShip"></b></div>
+        <div><span>Planned pickup</span><b id="planned"></b></div>
+        <div><span>Answer by</span><b id="answerBy"></b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><label>Pickup date</label><input type="date" id="pickDate"></div>
+        <div><label>Pickup slot</label><select id="slot"><option>09:00–12:00</option><option>12:00–15:00</option><option>15:00–18:00</option></select></div>
+      </div>
+      <div style="overflow-x:auto"><table style="min-width:760px">
+        <thead><tr><th>Prebolla</th><th>Store</th><th>Cartons</th><th>Pairs</th><th>Tracking number</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div style="margin-top:20px">
+        <b>Message</b> <span class="muted">(optional)</span>
+        <textarea id="msg" placeholder="Anything we should know about this pickup?"></textarea>
+      </div>
+      <div class="actions"><span class="err" id="err"></span><button id="submit">Confirm pickup</button></div>
+    </div>
+  </div>
+
+  <div class="card thanks" id="thanks">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>
+    <h2>Thank you, your confirmation has been sent</h2>
+    <div class="muted">Outbound Logistics has received the pickup slot and the tracking numbers. You can close this page.</div>
+  </div>
+</main>
+
+<script src="shared.js"></script>
+<script>
+  const topic = new URLSearchParams(location.search).get('t');
+  const S = DEMO.ship, C = S.carrier;
+  $('brand').textContent = BRAND;
+  $('carName').textContent = `${C.id} – ${C.name}`;
+  $('carId').textContent = C.id;
+  $('nShip').textContent = S.shipments.length;
+  $('planned').textContent = 'today, ' + fmtDay(TODAY);
+  const by = new Date(Date.now() + 3 * 3600000);
+  $('answerBy').textContent = 'today ' + by.toTimeString().slice(0, 5);
+
+  // Pre-filled with the demo answer (pickup only tomorrow = too late). Change the date to today to show the "on time" branch.
+  $('pickDate').value = S.defaultAnswer.pickupDate;
+  $('slot').value = S.defaultAnswer.slot;
+
+  $('rows').innerHTML = S.shipments.map(s => `<tr>
+      <td><b>${s.pb}</b></td><td>${s.store}</td><td>${s.cartons}</td><td>${s.pairs}</td>
+      <td><input class="trk" data-pb="${s.pb}" value="${s.tracking}"></td>
+    </tr>`).join('');
+
+  $('submit').addEventListener('click', async () => {
+    const btn = $('submit'), err = $('err');
+    const tracking = {};
+    document.querySelectorAll('.trk').forEach(i => { tracking[i.dataset.pb] = i.value; });
+    btn.disabled = true; err.textContent = '';
+    try {
+      if (!topic) throw new Error('missing link');
+      await relayPublish(topic, { type: 'carrier', answer: { pickupDate: $('pickDate').value, slot: $('slot').value, tracking }, message: $('msg').value });
+      $('formView').style.display = 'none';
+      $('thanks').style.display = 'block';
+    } catch (e) {
+      err.textContent = topic ? 'Could not send the confirmation, please try again.' : 'This link is not linked to a running demo. Open it from the Teams message.';
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

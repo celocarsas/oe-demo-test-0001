@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Outbound orchestration · Demo flows</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8f9fb; color: #1f2433; padding: 48px 24px; }
+  main { max-width: 880px; margin: 0 auto; }
+  .kicker { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: #6b7280; margin-bottom: 8px; }
+  h1 { font-size: 24px; font-weight: 600; margin-bottom: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  a.flow { display: block; background: #fff; border: 1px solid #e1e4e9; border-radius: 10px; padding: 22px 24px; text-decoration: none; color: inherit; transition: border-color .2s, box-shadow .2s; }
+  a.flow:hover { border-color: #1f6feb; box-shadow: 0 0 0 3px rgba(31,111,235,.12); }
+  .n { font-size: 12px; font-weight: 600; color: #1f6feb; margin-bottom: 6px; }
+  h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; }
+  p { font-size: 13.5px; color: #4b5563; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">CELONIS · PROCESS ORCHESTRATION</div>
+  <h1>Outbound orchestration · demo flows</h1>
+  <div class="grid">
+    <a class="flow" href="oe1.html">
+      <div class="n">ORCHESTRATOR 1</div>
+      <h2>Release prebolle with carrier proposal</h2>
+      <p>Store orders become prebolle in Stealth with one approval in Teams. Celonis proposes the best carrier where none is pre-assigned, and the outbound planner confirms it before the 3PL starts picking.</p>
+    </a>
+    <a class="flow" href="oe2.html">
+      <div class="n">ORCHESTRATOR 2</div>
+      <h2>Invoice, ship and track</h2>
+      <p>Invoices and transport documents in Stealth, pickup documents to non-integrated carriers, carrier confirmation through a form, backup carrier when the pickup is too late, and tracking shared with stores.</p>
+    </a>
+  </div>
+</main>
+</body>
+</html>

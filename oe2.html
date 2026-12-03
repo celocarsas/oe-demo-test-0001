@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Invoice, ship and track · Process Orchestration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+
+<div class="oe-top">
+  <svg class="oe-top__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="4" width="6" height="6" rx="1.2"/><rect x="14.5" y="14" width="6" height="6" rx="1.2"/><path d="M6.5 10v4.5a2 2 0 0 0 2 2h6"/></svg>
+  <div class="oe-top__t"><b>Invoice, ship and track: non-integrated carriers</b><span id="subtitle">Process Orchestration</span></div>
+  <div class="spacer"></div>
+  <div class="status-pill" id="pill"><span class="dot"></span><span id="pillText"></span></div>
+  <button class="run-btn" id="runBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg><span id="btnText">Run process</span></button>
+</div>
+
+<div class="oe-canvas" id="canvas"><div class="oe-world" id="world"></div></div>
+
+<div class="oe-zoom">
+  <button id="zFit" title="Fit to screen">⤢</button><div class="sep"></div>
+  <button id="zOut" title="Zoom out">−</button><span id="zVal">100%</span><button id="zIn" title="Zoom in">+</button>
+</div>
+
+<script src="shared.js"></script>
+<script>
+  const STEP_DELAY = 800;
+  const S = DEMO.ship, C = S.carrier, BK = S.backup;
+  const usPairs = S.shipments.reduce((a, s) => a + s.pairs, 0);
+
+  // ================= Model =================
+  const NODES = [
+    { id: 'trig-manual', type: 'start', x: -420, y: 0, t: 'Prebolle-Selected-For-Invoicing', d: 'Manual: the outbound planner selects today\'s prebolle in the Outbound app and clicks "Invoice".' },
+    { id: 'trig-auto',   type: 'start', x: 20,   y: 0, t: 'Prebolle-Packed-By-3PL', d: 'Celonis rule: the 3PL has closed pick & pack in Stealth and the prebolla ships today.' },
+    { id: 's1', type: 'step',   x: -200, y: 150,  apps: ['celonis', 'stealth'], more: 1, t: 'Prepare today\'s invoicing batch', d: 'Packed quantities checked against the prebolla, small differences flagged, sorted by ship date and store.' },
+    { id: 's2', type: 'step',   x: -200, y: 300,  apps: ['celonis', 'teams'], more: 1, t: 'Send invoicing card to outbound planner in Teams', d: 'Adaptive card with today\'s batch.' },
+    { id: 's3', type: 'resume', x: -200, y: 450,  t: 'Receive-Outbound-Approval', d: 'Invoice all · Edit selection · Postpone' },
+    { id: 's4', type: 'step',   x: -200, y: 600,  apps: ['celonis', 'stealth', 'rpa'], more: 1, t: 'Invoice and create transport documents in Stealth', d: 'Invoice and DDT for every prebolla. Integrated carriers receive the documents automatically via EDI.' },
+    { id: 's5', type: 'step',   x: -200, y: 750,  apps: ['celonis', 'outlook', 'forms'], more: 2, t: 'Send pickup documents to non-integrated carriers', d: 'One email per carrier with DDT, packing list and invoice, plus the link to the pickup form (slot and tracking numbers).', form: true },
+    { id: 's6', type: 'resume', x: -200, y: 900,  t: 'Receive-Carrier-Pickup-Confirmation', d: 'Max wait 3h. Free-text email answers are read by an AI agent that extracts pickup date and tracking numbers.' },
+    { id: 'gw1', type: 'split', x: -140, y: 1050, t: 'Check pickup against ship date' },
+    { id: 'b1',  type: 'step',  x: -660, y: 1230, apps: ['celonis', 'stealth'], more: 1, t: 'Link tracking numbers to orders in Stealth', d: 'Tracking number written on each prebolla and store order.' },
+    { id: 'b2',  type: 'step',  x: -200, y: 1230, apps: ['celonis', 'carrier'], more: 2, t: 'Calculate store delivery impact', d: 'New in-store date, store events at risk, backup carriers with a pickup slot today.' },
+    { id: 'b2a', type: 'step',  x: -200, y: 1380, apps: ['celonis', 'teams'], more: 1, t: 'Send decision card to outbound planner', d: 'Adaptive card with impact and recommendation.' },
+    { id: 'b2b', type: 'resume',x: -200, y: 1530, t: 'Receive-Outbound-Decision', d: 'Switch to backup carrier · Accept later pickup' },
+    { id: 'b3',  type: 'step',  x: 260,  y: 1230, apps: ['celonis', 'outlook', 'teams'], more: 1, t: 'Reminder, then escalation card', d: 'Automatic reminder to the carrier; after 1 more hour, card to the planner: call the carrier or switch.' },
+    { id: 'gw2', type: 'merge', x: -140, y: 1680, t: 'Rejoin branches' },
+    { id: 's7',  type: 'step',  x: -200, y: 1830, apps: ['celonis', 'ai', 'teams'], more: 1, t: 'Share tracking with stores', d: 'Stores get the tracking link. An AI agent answers store questions like "where is my order?" in Teams.' },
+    { id: 's8',  type: 'step',  x: -200, y: 1980, apps: ['celonis'], more: 1, t: 'Update carrier scorecard', d: 'On-time in full, pickup slot kept, quantity delivered vs shipped.' },
+    { id: 'end', type: 'end',   x: -200, y: 2130, t: 'Shipments-Handed-To-Carriers', d: 'Close outbound batch' },
+  ];
+  const BR = { b1: -460, b2: 0, b3: 460 };
+  const EDGES = [
+    { from: 'trig-manual', to: 's1', d: 'M-220 88 V118 H0 V150', chip: 'Manual', cx: -220, cy: 103 },
+    { from: 'trig-auto',   to: 's1', d: 'M220 88 V118 H0 V150', chip: 'Celonis rule', cx: 220, cy: 103 },
+    { from: 's1', to: 's2', d: 'M0 238 V300' },
+    { from: 's2', to: 's3', d: 'M0 388 V450' },
+    { from: 's3', to: 's4', d: 'M0 538 V600' },
+    { from: 's4', to: 's5', d: 'M0 688 V750' },
+    { from: 's5', to: 's6', d: 'M0 838 V900' },
+    { from: 's6', to: 'gw1', d: 'M0 988 V1050' },
+    { from: 'gw1', to: 'b1', d: `M0 1142 V1162 H${BR.b1} V1230`, chip: 'Pickup today · default', cx: BR.b1, cy: 1196 },
+    { from: 'gw1', to: 'b2', d: `M0 1142 V1230`, chip: 'Pickup too late', cx: BR.b2, cy: 1196 },
+    { from: 'gw1', to: 'b3', d: `M0 1142 V1162 H${BR.b3} V1230`, chip: 'No answer within 3h', cx: BR.b3, cy: 1196 },
+    { from: 'b2', to: 'b2a', d: 'M0 1318 V1380' },
+    { from: 'b2a', to: 'b2b', d: 'M0 1468 V1530' },
+    { from: 'b1', to: 'gw2', d: `M${BR.b1} 1318 V1650 H0 V1680` },
+    { from: 'b2b', to: 'gw2', d: 'M0 1618 V1680' },
+    { from: 'b3', to: 'gw2', d: `M${BR.b3} 1318 V1650 H0 V1680` },
+    { from: 'gw2', to: 's7', d: 'M0 1766 V1830' },
+    { from: 's7', to: 's8', d: 'M0 1918 V1980' },
+    { from: 's8', to: 'end', d: 'M0 2068 V2130' },
+  ];
+  OE.init({ nodes: NODES, edges: EDGES, bounds: { x0: -700, x1: 700, y0: -30, y1: 2240 } });
+  $('subtitle').textContent = `Process Orchestration · ${NODES.length} steps · ${BRAND} Outbound`;
+
+  // ================= Teams cards =================
+  let phase = 'idle', topic = null, es = null;
+  const btn = $('runBtn'), btnText = $('btnText'), formLink = $('formLink');
+  const actionUrl = a => `${pageBase()}action.html?t=${topic}&a=${a}`;
+  const formUrl = () => `${pageBase()}carrier.html?t=${topic}`;
+  const open = (title, a, style) => ({ type: 'Action.OpenUrl', title, url: actionUrl(a), ...(style ? { style } : {}) });
+  const daysFromToday = d => Math.round((d - TODAY) / 86400000);
+  const IN_STORE_DAYS = 3;   // transit time to the US stores
+
+  function cardInvoicing() {
+    return card([
+      ...head('CELONIS · OUTBOUND LOGISTICS', `Ready to ship today: ${S.packed} prebolle packed by the 3PL`),
+      tb(`Hi ${PEOPLE.outbound}, the 3PL has closed pick & pack on **${S.packed} prebolle** (${S.pairs.toLocaleString('en-GB')} pairs) that ship today, ${fmtDay(TODAY)}.`, { spacing: 'Small' }),
+      section('Today\'s batch'),
+      facts([
+        ['Prebolle packed', String(S.packed)],
+        ['Pairs', S.pairs.toLocaleString('en-GB')],
+        ['Integrated carriers', `${S.integrated} prebolle (documents via EDI)`],
+        ['Non-integrated carrier', `${S.nonIntegrated} prebolle · ${C.name} (US stores)`],
+      ]),
+      section('Check'),
+      tb(`**${S.discrepancy.pb}**: ${S.discrepancy.packed} of ${S.discrepancy.planned} pairs packed, within tolerance.`, { spacing: 'Small' }),
+      section('Recommendation'),
+      reco(`Invoice all ${S.packed} and send pickup documents`, `Celonis creates invoices and DDT in Stealth and emails ${C.name} the documents with the pickup form.`),
+    ], [
+      open(`Invoice all ${S.packed}`, 'ob_invoice', 'positive'), open('Edit selection', 'ob_edit'), open('Postpone to tomorrow', 'ob_postpone'),
+    ]);
+  }
+
+  function cardCarrierEmail() {
+    return card([
+      ...head('OUTLOOK · EMAIL TO CARRIER (SIMULATED)', `Pickup request – ${S.shipments.length} shipments to US stores`),
+      facts([['From', `${BRAND} Outbound Logistics`], ['To', `${C.name} <${C.email}>`], ['Attachments', `DDT, packing list and invoice × ${S.shipments.length}`]]),
+      tb(`Dear ${C.name} team,`, { spacing: 'Medium' }),
+      tb(`please collect the **${S.shipments.length} shipments** below **today, ${fmtDay(TODAY)}**, from our central warehouse: ${S.shipments.map(s => s.store).join(', ')}.`),
+      tb('Please use the form below to confirm the pickup slot and the tracking numbers.'),
+      tb(`Kind regards, ${BRAND} Outbound Logistics`, { isSubtle: true }),
+    ], [
+      { type: 'Action.OpenUrl', title: 'Open carrier form', style: 'positive', url: formUrl() },
+    ]);
+  }
+
+  function cardLate(answer) {
+    const pick = parseIso(answer.pickupDate), delay = Math.max(1, daysFromToday(pick));
+    return card([
+      ...head('CELONIS · OUTBOUND LOGISTICS', `Pickup too late: ${S.shipments.length} shipments to US stores`, 'Attention'),
+      tb(`${C.name} can collect only on **${fmtDay(pick)}** (${answer.slot}), not today.`, { spacing: 'Small' }),
+      section('Impact'),
+      facts([
+        ['Shipments', `${S.shipments.length} prebolle · ${usPairs} pairs`],
+        ['In store as planned', fmtDay(addDays(IN_STORE_DAYS))],
+        ['With this pickup', `${fmtDay(addDays(IN_STORE_DAYS + delay))} (+${delay} day${delay > 1 ? 's' : ''})`],
+        ['Stores', S.shipments.map(s => s.store).join(', ')],
+      ]),
+      section('Alternative'),
+      facts([['Backup carrier', BK.name], ['Pickup', `today ${BK.slot}`], ['Extra cost', `+€${BK.extra}`], ['On-time in full', `${BK.otif}% on this lane`]]),
+      section('Recommendation'),
+      reco(`Switch the ${S.shipments.length} shipments to ${BK.name}`, 'Delivery stays on plan. Celonis updates the carrier on the prebolle in Stealth and resends the documents.'),
+    ], [
+      open(`Switch to ${BK.name}`, 'pl_switch', 'positive'), open('Accept later pickup', 'pl_accept'), open('Open in app', 'pl_open'),
+    ]);
+  }
+
+  // ================= Flow logic =================
+  formLink.addEventListener('click', e => { e.stopPropagation(); if (topic) window.open(formUrl(), '_blank'); });
+
+  function resetAll() {
+    OE.reset(); hidePill(); formLink.classList.remove('on');
+    btnText.textContent = 'Run process'; phase = 'idle';
+    if (es) { es.close(); es = null; }
+  }
+
+  async function run() {
+    phase = 'busy'; btn.disabled = true;
+    topic = 'celonis-oe-fashion-' + Math.random().toString(36).slice(2, 12);
+    es = relaySubscribe(topic, onEvent);
+    sendCard(cardInvoicing());                       // card goes out on click
+    setPill('3PL closed pick & pack');
+    await sleep(300); OE.setNode('trig-auto', 'done');
+    await sleep(STEP_DELAY); OE.setNode('s1', 'done'); setPill(`${S.packed} prebolle ready to ship today`);
+    await sleep(STEP_DELAY); OE.setNode('s2', 'done'); setPill('Invoicing card sent to outbound planner');
+    await sleep(STEP_DELAY); OE.setNode('s3', 'waiting'); setPill('Waiting for outbound approval', true);
+    phase = 'approval';
+  }
+
+  async function afterApproval() {
+    phase = 'busy';
+    sendCard(cardCarrierEmail());
+    OE.setNode('s3', 'done'); setPill(`Outbound: invoice all ${S.packed}`);
+    await sleep(STEP_DELAY); OE.setNode('s4', 'done'); setPill(`${S.packed} invoices and DDT created in Stealth`);
+    await sleep(STEP_DELAY); OE.setNode('s5', 'done'); formLink.classList.add('on'); setPill(`Pickup documents sent to ${C.name}`);
+    await sleep(STEP_DELAY); OE.setNode('s6', 'waiting'); setPill('Waiting for carrier pickup confirmation', true);
+    phase = 'carrier';
+  }
+
+  async function afterCarrier(answer) {
+    phase = 'busy';
+    const late = !!answer.pickupDate && daysFromToday(parseIso(answer.pickupDate)) > 0;
+    const branch = late ? 'b2' : 'b1';
+    if (late) sendCard(cardLate(answer));            // card goes out as soon as the answer lands
+    OE.setNode('s6', 'done'); setPill('Carrier answer received');
+    await sleep(STEP_DELAY); OE.setNode('gw1', 'done');
+    await sleep(STEP_DELAY / 2);
+    OE.skipBranch(['b1', 'b2', 'b3'].filter(b => b !== branch).concat(branch === 'b2' ? [] : ['b2a', 'b2b']));
+    OE.setNode(branch, 'done');
+    if (late) {
+      setPill('Pickup too late: store impact calculated');
+      await sleep(STEP_DELAY); OE.setNode('b2a', 'done'); setPill('Decision card sent to outbound planner');
+      await sleep(STEP_DELAY); OE.setNode('b2b', 'waiting'); setPill('Waiting for outbound decision', true);
+      phase = 'decision';
+    } else {
+      setPill('Pickup today: tracking numbers linked to orders');
+      await finishTail();
+    }
+  }
+
+  async function afterDecision(a) {
+    phase = 'busy';
+    OE.setNode('b2b', 'done');
+    setPill({ pl_switch: `Outbound: switched to ${BK.name}`, pl_accept: 'Outbound: later pickup accepted' }[a]);
+    await finishTail();
+  }
+
+  async function finishTail() {
+    await sleep(STEP_DELAY); OE.setNode('gw2', 'done');
+    await sleep(STEP_DELAY); OE.setNode('s7', 'done'); setPill(`Tracking shared with ${S.shipments.length} US stores`);
+    await sleep(STEP_DELAY); OE.setNode('s8', 'done'); setPill('Carrier scorecard updated');
+    await sleep(STEP_DELAY); OE.setNode('end', 'done'); setPill('Shipments handed to carriers');
+    phase = 'done'; btn.disabled = false; btnText.textContent = 'Reset';
+  }
+
+  const INFO = {
+    ob_edit: 'Outbound planner is editing the batch in the Outbound app',
+    ob_postpone: 'Outbound: postponed to tomorrow',
+    pl_open: 'Outbound planner opened the shipments in the app',
+  };
+
+  function onEvent(ev) {
+    if (phase === 'approval' && ev.type === 'action') {
+      if (ev.a === 'ob_invoice') afterApproval();
+      else if (INFO[ev.a]) setPill(INFO[ev.a] + ' · still waiting', true);
+    } else if (phase === 'carrier' && ev.type === 'carrier') {
+      afterCarrier(ev.answer || {});
+    } else if (phase === 'decision' && ev.type === 'action') {
+      if (ev.a === 'pl_switch' || ev.a === 'pl_accept') afterDecision(ev.a);
+      else if (INFO[ev.a]) setPill(INFO[ev.a] + ' · still waiting', true);
+    }
+  }
+
+  // Presenter fallback: clicking an orange (waiting) step resolves it with the demo default
+  $('s3').addEventListener('click', () => phase === 'approval' && onEvent({ type: 'action', a: 'ob_invoice' }));
+  $('s6').addEventListener('click', () => phase === 'carrier' && onEvent({ type: 'carrier', answer: S.defaultAnswer }));
+  $('b2b').addEventListener('click', () => phase === 'decision' && onEvent({ type: 'action', a: 'pl_switch' }));
+
+  btn.addEventListener('click', () => {
+    if (phase === 'idle') run();
+    else if (phase === 'done') resetAll();
+  });
+</script>
+</body>
+</html>

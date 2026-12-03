@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Release prebolle with carrier proposal · Process Orchestration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+
+<div class="oe-top">
+  <svg class="oe-top__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="4" width="6" height="6" rx="1.2"/><rect x="14.5" y="14" width="6" height="6" rx="1.2"/><path d="M6.5 10v4.5a2 2 0 0 0 2 2h6"/></svg>
+  <div class="oe-top__t"><b>Release prebolle with carrier proposal</b><span id="subtitle">Process Orchestration</span></div>
+  <div class="spacer"></div>
+  <div class="status-pill" id="pill"><span class="dot"></span><span id="pillText"></span></div>
+  <button class="run-btn" id="runBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg><span id="btnText">Run process</span></button>
+</div>
+
+<div class="oe-canvas" id="canvas"><div class="oe-world" id="world"></div></div>
+
+<div class="oe-zoom">
+  <button id="zFit" title="Fit to screen">⤢</button><div class="sep"></div>
+  <button id="zOut" title="Zoom out">−</button><span id="zVal">100%</span><button id="zIn" title="Zoom in">+</button>
+</div>
+
+<script src="shared.js"></script>
+<script>
+  const STEP_DELAY = 800;
+  const R = DEMO.release;
+
+  // ================= Model =================
+  // x = 0 is the main axis; cards are 400 wide and 88 tall; vertical pitch 150
+  const NODES = [
+    { id: 'trig-manual', type: 'start', x: -420, y: 0, t: 'Prebolle-Release-Requested', d: 'Manual: the allocator selects store orders in the Allocation app and clicks "Release".' },
+    { id: 'trig-auto',   type: 'start', x: 20,   y: 0, t: 'Daily-Release-Plan-Ready', d: 'Celonis rule, every morning at 07:00: store orders due for pick & pack in the next 15 days, already simulated in Board, are proposed for release.' },
+    { id: 's1', type: 'step',   x: -200, y: 150,  apps: ['celonis', 'stealth'], more: 2, t: 'Group store orders into prebolle', d: '38 store orders grouped into 24 prebolle by store and requested pick & pack date.' },
+    { id: 's2', type: 'step',   x: -200, y: 300,  apps: ['celonis', 'ai'], more: 2, t: 'Propose best carrier for each prebolla', d: 'Score from 12 months of shipments: on-time in full, cost per carton, lane and service level. Standard integrated carrier kept where it is best; proposal where no carrier is pre-assigned.' },
+    { id: 's3', type: 'step',   x: -200, y: 450,  apps: ['celonis', 'teams'], more: 1, t: 'Send release card to allocator in Teams', d: 'Adaptive card with the release plan of the day.' },
+    { id: 's4', type: 'resume', x: -200, y: 600,  t: 'Receive-Allocator-Approval', d: 'Release all · Edit selection · Postpone' },
+    { id: 's5', type: 'step',   x: -200, y: 750,  apps: ['celonis', 'stealth', 'rpa'], more: 1, t: 'Create prebolle in Stealth', d: 'Written via API, or through the existing RPA bot if IT does not allow a direct write.' },
+    { id: 's6', type: 'step',   x: -200, y: 900,  apps: ['celonis', 'teams'], more: 1, t: 'Send carrier check card to outbound planner', d: 'Only the prebolle without a standard carrier need a look.' },
+    { id: 's7', type: 'resume', x: -200, y: 1050, t: 'Receive-Outbound-Carrier-Decision', d: 'Approve all · Approve except one · Review in app' },
+    { id: 'gw1', type: 'split', x: -140, y: 1200, t: 'Check outbound decision' },
+    { id: 'b1', type: 'step',   x: -660, y: 1380, apps: ['celonis', 'stealth'], more: 1, t: 'Write proposed carriers on the prebolle', d: 'All 7 proposed carriers written on the prebolle in Stealth.' },
+    { id: 'b2', type: 'step',   x: -200, y: 1380, apps: ['celonis', 'stealth', 'teams'], more: 1, t: 'Write approved carriers, task for the rest', d: 'Approved carriers written; a task in the Outbound app for the prebolle the planner wants to choose herself. The change is logged.' },
+    { id: 'b3', type: 'step',   x: 260,  y: 1380, apps: ['celonis', 'teams'], more: 1, t: 'Reminder, then apply rules at cut-off', d: 'Reminder at 11:00. At the 12:00 cut-off the highest-score carriers are applied and the planner is informed.' },
+    { id: 'gw2', type: 'merge', x: -140, y: 1530, t: 'Rejoin branches' },
+    { id: 's8', type: 'step',   x: -200, y: 1680, apps: ['celonis', 'stealth', 'carrier'], more: 1, t: 'Release prebolle to 3PL with carrier assigned', d: 'The 3PL finds the prebolle with the carrier already set before pick & pack starts.' },
+    { id: 's9', type: 'step',   x: -200, y: 1830, apps: ['celonis'], more: 1, t: 'Update carrier proposal accuracy', d: 'Accepted vs changed proposals, used to tune the carrier score.' },
+    { id: 'end', type: 'end',   x: -200, y: 1980, t: 'Prebolle-Released-To-3PL', d: 'Close release' },
+  ];
+  const BR = { b1: -460, b2: 0, b3: 460 };
+  const EDGES = [
+    { from: 'trig-manual', to: 's1', d: 'M-220 88 V118 H0 V150', chip: 'Manual', cx: -220, cy: 103 },
+    { from: 'trig-auto',   to: 's1', d: 'M220 88 V118 H0 V150', chip: 'Daily rule', cx: 220, cy: 103 },
+    { from: 's1', to: 's2', d: 'M0 238 V300' },
+    { from: 's2', to: 's3', d: 'M0 388 V450' },
+    { from: 's3', to: 's4', d: 'M0 538 V600' },
+    { from: 's4', to: 's5', d: 'M0 688 V750' },
+    { from: 's5', to: 's6', d: 'M0 838 V900' },
+    { from: 's6', to: 's7', d: 'M0 988 V1050' },
+    { from: 's7', to: 'gw1', d: 'M0 1138 V1200' },
+    { from: 'gw1', to: 'b1', d: `M0 1292 V1312 H${BR.b1} V1380`, chip: 'All approved · default', cx: BR.b1, cy: 1346 },
+    { from: 'gw1', to: 'b2', d: `M0 1292 V1380`, chip: 'Partly approved', cx: BR.b2, cy: 1346 },
+    { from: 'gw1', to: 'b3', d: `M0 1292 V1312 H${BR.b3} V1380`, chip: 'No answer by 12:00 cut-off', cx: BR.b3, cy: 1346 },
+    { from: 'b1', to: 'gw2', d: `M${BR.b1} 1468 V1500 H0 V1530` },
+    { from: 'b2', to: 'gw2', d: `M0 1468 V1530` },
+    { from: 'b3', to: 'gw2', d: `M${BR.b3} 1468 V1500 H0 V1530` },
+    { from: 'gw2', to: 's8', d: 'M0 1616 V1680' },
+    { from: 's8', to: 's9', d: 'M0 1768 V1830' },
+    { from: 's9', to: 'end', d: 'M0 1918 V1980' },
+  ];
+  OE.init({ nodes: NODES, edges: EDGES, bounds: { x0: -700, x1: 700, y0: -30, y1: 2090 } });
+  $('subtitle').textContent = `Process Orchestration · ${NODES.length} steps · ${BRAND} Outbound`;
+
+  // ================= Teams cards =================
+  let phase = 'idle', topic = null, es = null;
+  const btn = $('runBtn'), btnText = $('btnText');
+  const actionUrl = a => `${pageBase()}action.html?t=${topic}&a=${a}`;
+  const open = (title, a, style) => ({ type: 'Action.OpenUrl', title, url: actionUrl(a), ...(style ? { style } : {}) });
+
+  function cardAllocator() {
+    return card([
+      ...head('CELONIS · ALLOCATION', `Release plan ready: ${R.prebolle} prebolle for ${R.stores} stores`),
+      tb(`Hi ${PEOPLE.allocator}, the **${R.orders} store orders** you simulated in Board are grouped into **${R.prebolle} prebolle** (${R.pairs.toLocaleString('en-GB')} pairs), ready to be created in Stealth.`, { spacing: 'Small' }),
+      section('Release plan'),
+      facts([['Store orders', String(R.orders)], ['Prebolle', String(R.prebolle)], ['Pairs', R.pairs.toLocaleString('en-GB')], ['Pick & pack', `${fmtDay(addDays(1))} – ${fmtDay(addDays(5))}`]]),
+      section('By region'),
+      facts(R.byRegion),
+      section('Carriers'),
+      facts([['Standard integrated carrier', `${R.standard} prebolle`], ['Carrier proposed by Celonis', `${R.proposed} prebolle (no carrier pre-assigned)`]]),
+      section('Recommendation'),
+      reco(`Release all ${R.prebolle} prebolle now`, `Celonis creates them in Stealth and sends the ${R.proposed} carrier proposals to ${PEOPLE.outbound} (outbound) for a quick check.`),
+    ], [
+      open('Release all', 'al_release', 'positive'), open('Edit selection', 'al_edit'), open('Postpone to tomorrow', 'al_postpone'),
+    ]);
+  }
+
+  function cardOutbound() {
+    return card([
+      ...head('CELONIS · OUTBOUND LOGISTICS', `Carrier check: ${R.proposed} of ${R.prebolle} prebolle need your OK`),
+      tb(`Hi ${PEOPLE.outbound}, ${PEOPLE.allocator} has released **${R.prebolle} prebolle**. **${R.standard}** use the standard integrated carrier: nothing to do. For the **${R.proposed}** without a pre-assigned carrier, Celonis suggests the carriers below.`, { spacing: 'Small' }),
+      section(`Proposals (top 3 of ${R.proposed})`),
+      ...R.proposals.map(p => tb(`**${p.pb}** · ${p.store} · ${p.cartons} cartons → **${p.carrier}** · on-time ${p.otif}% · €${p.cost}`, { spacing: 'Small' })),
+      tb(`+ ${R.proposed - R.proposals.length} more in the Outbound app`, { isSubtle: true, spacing: 'Small' }),
+      section('Why these carriers'),
+      facts([['On-time in full', `${R.otifProposed}% proposed carriers vs ${R.otifToday}% today on these lanes`], ['Expected saving', `€${R.saving} vs last month's choices`], ['Based on', '12 months of shipments on the same lanes']]),
+      section('Recommendation'),
+      reco(`Approve the ${R.proposed} proposals`, 'The 3PL starts pick & pack at 14:00: approved carriers will be on the prebolle before then.'),
+    ], [
+      open(`Approve all ${R.proposed}`, 'ob_approve', 'positive'), open('Approve, except Dubai', 'ob_partial'), open('Review in app', 'ob_review'),
+    ]);
+  }
+
+  // ================= Flow logic =================
+  function resetAll() {
+    OE.reset(); hidePill(); btnText.textContent = 'Run process'; phase = 'idle';
+    if (es) { es.close(); es = null; }
+  }
+
+  async function run() {
+    phase = 'busy'; btn.disabled = true;
+    topic = 'celonis-oe-fashion-' + Math.random().toString(36).slice(2, 12);
+    es = relaySubscribe(topic, onEvent);
+    sendCard(cardAllocator());                       // card goes out on click
+    setPill('Daily release plan ready');
+    await sleep(300); OE.setNode('trig-auto', 'done');
+    await sleep(STEP_DELAY); OE.setNode('s1', 'done'); setPill(`${R.orders} store orders grouped into ${R.prebolle} prebolle`);
+    await sleep(STEP_DELAY); OE.setNode('s2', 'done'); setPill(`Carrier proposed for ${R.proposed} prebolle without a standard carrier`);
+    await sleep(STEP_DELAY); OE.setNode('s3', 'done'); setPill('Release card sent to allocator');
+    await sleep(STEP_DELAY); OE.setNode('s4', 'waiting'); setPill('Waiting for allocator approval', true);
+    phase = 'allocator';
+  }
+
+  async function afterAllocator() {
+    phase = 'busy';
+    sendCard(cardOutbound());
+    OE.setNode('s4', 'done'); setPill('Allocator: release approved');
+    await sleep(STEP_DELAY); OE.setNode('s5', 'done'); setPill(`${R.prebolle} prebolle created in Stealth`);
+    await sleep(STEP_DELAY); OE.setNode('s6', 'done'); setPill('Carrier check card sent to outbound planner');
+    await sleep(STEP_DELAY); OE.setNode('s7', 'waiting'); setPill('Waiting for outbound carrier decision', true);
+    phase = 'outbound';
+  }
+
+  async function afterOutbound(a) {
+    phase = 'busy';
+    const branch = a === 'ob_partial' ? 'b2' : 'b1';
+    OE.setNode('s7', 'done'); setPill(branch === 'b1' ? `Outbound: all ${R.proposed} proposals approved` : 'Outbound: approved except Dubai');
+    await sleep(STEP_DELAY); OE.setNode('gw1', 'done');
+    await sleep(STEP_DELAY / 2);
+    OE.skipBranch(['b1', 'b2', 'b3'].filter(b => b !== branch));
+    OE.setNode(branch, 'done');
+    setPill(branch === 'b1' ? 'Proposed carriers written on the prebolle' : '6 carriers written · task created for Dubai');
+    await sleep(STEP_DELAY); OE.setNode('gw2', 'done');
+    await sleep(STEP_DELAY); OE.setNode('s8', 'done'); setPill(`${R.prebolle} prebolle released to 3PL, carriers assigned`);
+    await sleep(STEP_DELAY); OE.setNode('s9', 'done'); setPill('Carrier proposal accuracy updated');
+    await sleep(STEP_DELAY); OE.setNode('end', 'done'); setPill('Prebolle released to 3PL');
+    phase = 'done'; btn.disabled = false; btnText.textContent = 'Reset';
+  }
+
+  const INFO = {
+    al_edit: 'Allocator is editing the selection in the Allocation app',
+    al_postpone: 'Allocator: postponed to tomorrow',
+    ob_review: 'Outbound planner opened the proposals in the Outbound app',
+  };
+
+  function onEvent(ev) {
+    if (ev.type !== 'action') return;
+    if (phase === 'allocator') {
+      if (ev.a === 'al_release') afterAllocator();
+      else if (INFO[ev.a]) setPill(INFO[ev.a] + ' · still waiting', true);
+    } else if (phase === 'outbound') {
+      if (ev.a === 'ob_approve' || ev.a === 'ob_partial') afterOutbound(ev.a);
+      else if (INFO[ev.a]) setPill(INFO[ev.a] + ' · still waiting', true);
+    }
+  }
+
+  // Presenter fallback: clicking an orange (waiting) step resolves it with the demo default
+  $('s4').addEventListener('click', () => phase === 'allocator' && onEvent({ type: 'action', a: 'al_release' }));
+  $('s7').addEventListener('click', () => phase === 'outbound' && onEvent({ type: 'action', a: 'ob_approve' }));
+
+  btn.addEventListener('click', () => {
+    if (phase === 'idle') run();
+    else if (phase === 'done') resetAll();
+  });
+</script>
+</body>
+</html>
